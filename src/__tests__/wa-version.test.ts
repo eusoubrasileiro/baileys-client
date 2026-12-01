@@ -58,8 +58,10 @@ describe("resolveWaVersion", () => {
 
   it("falls back when the fetch fails", async () => {
     const fetchFn = vi.fn().mockRejectedValue(new Error("offline")) as unknown as typeof fetch;
-    const r = await resolveWaVersion({ env: {}, fetchFn, fallback });
+    const warn = vi.fn();
+    const r = await resolveWaVersion({ env: {}, fetchFn, fallback, warn });
     expect(r).toEqual({ version: [2, 3000, 1], source: "fallback" });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("offline"));
   });
 
   it("falls back when the page has no revision", async () => {

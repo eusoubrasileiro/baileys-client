@@ -7,6 +7,7 @@ export interface ResolveWaVersionDeps {
   fetchFn?: typeof fetch;
   fallback?: () => Promise<{ version: WaVersion }>;
   timeoutMs?: number;
+  warn?: (msg: string) => void;
 }
 
 export interface ResolvedWaVersion {
@@ -53,9 +54,14 @@ export async function resolveWaVersion(
     if (res.ok) {
       const rev = parseClientRevision(await res.text());
       if (rev) return { version: [2, 3000, rev], source: "live" };
+      deps.warn?.("WhatsApp Web sw.js has no client_revision; using the bundled version list");
+    } else {
+      deps.warn?.(`WhatsApp Web sw.js answered ${res.status}; using the bundled version list`);
     }
-  } catch {
-    // fall through to the bundled list
+  } catch (err) {
+    deps.warn?.(
+      `WhatsApp Web version fetch failed (${String(err)}); using the bundled version list`,
+    );
   }
 
   const fallback = deps.fallback ?? fetchLatestBaileysVersion;

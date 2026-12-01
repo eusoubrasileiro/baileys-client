@@ -41,7 +41,7 @@ async function connectSocket(
 ): Promise<WhatsAppSocket> {
   const { logger, hooks } = config;
   const { state, saveCreds } = await useMultiFileAuthState(config.authDir);
-  const { version, source } = await resolveWaVersion();
+  const { version, source } = await resolveWaVersion({ warn: (m) => logger.warn(m) });
   logger.info(`Using WA v${version.join(".")}, source: ${source}`);
 
   const sock = makeWASocket({
