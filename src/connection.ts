@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import {
   DisconnectReason,
-  fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
   makeWASocket,
   useMultiFileAuthState,
@@ -11,6 +10,7 @@ import { handleConnectionClose } from "./connection-handler.js";
 import { createEventDispatcher } from "./event-dispatcher.js";
 import type { BaileysClientConfig, ConnectionState, SocketState, WhatsAppSocket } from "./types.js";
 import { generateAsciiQR } from "./utils.js";
+import { resolveWaVersion } from "./wa-version.js";
 
 export async function startConnection(config: BaileysClientConfig): Promise<{
   socket: WhatsAppSocket;
@@ -41,8 +41,8 @@ async function connectSocket(
 ): Promise<WhatsAppSocket> {
   const { logger, hooks } = config;
   const { state, saveCreds } = await useMultiFileAuthState(config.authDir);
-  const { version, isLatest } = await fetchLatestBaileysVersion();
-  logger.info(`Using WA v${version.join(".")}, isLatest: ${isLatest}`);
+  const { version, source } = await resolveWaVersion();
+  logger.info(`Using WA v${version.join(".")}, source: ${source}`);
 
   const sock = makeWASocket({
     version,

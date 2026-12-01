@@ -31,6 +31,10 @@ vi.mock("@whiskeysockets/baileys", () => ({
   }),
 }));
 
+vi.mock("../wa-version.js", () => ({
+  resolveWaVersion: vi.fn().mockResolvedValue({ version: [2, 2413, 1], source: "live" }),
+}));
+
 vi.mock("p-retry", () => ({
   default: vi.fn(),
 }));
