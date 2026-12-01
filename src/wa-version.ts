@@ -1,10 +1,22 @@
+import https from "node:https";
 import { fetchLatestBaileysVersion } from "@whiskeysockets/baileys";
 
 export type WaVersion = [number, number, number];
 
+export interface TextResponse {
+  status: number;
+  body: string;
+}
+
+export type GetText = (
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs: number,
+) => Promise<TextResponse>;
+
 export interface ResolveWaVersionDeps {
   env?: Record<string, string | undefined>;
-  fetchFn?: typeof fetch;
+  getText?: GetText;
   fallback?: () => Promise<{ version: WaVersion }>;
   timeoutMs?: number;
   warn?: (msg: string) => void;
@@ -16,8 +28,30 @@ export interface ResolvedWaVersion {
 }
 
 const SW_URL = "https://web.whatsapp.com/sw.js";
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+// WhatsApp Web answers 400 unless the request looks like a page navigation. Node's global
+// fetch (undici) forces `sec-fetch-mode: cors` whatever the caller sets, so the default
+// getter uses node:https, which sends the headers as given.
+const SW_HEADERS: Record<string, string> = {
+  "user-agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+  accept: "text/html",
+  "sec-fetch-mode": "navigate",
+};
+
+export const httpsGetText: GetText = (url, headers, timeoutMs) =>
+  new Promise((resolve, reject) => {
+    const req = https.get(url, { headers, timeout: timeoutMs }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+      res.on("error", reject);
+    });
+    req.on("timeout", () => req.destroy(new Error(`timeout after ${timeoutMs} ms`)));
+    req.on("error", reject);
+  });
 
 export function parseWaVersion(text: string | undefined): WaVersion | null {
   if (!text) return null;
@@ -45,14 +79,11 @@ export async function resolveWaVersion(
   const fromEnv = parseWaVersion(env.WA_VERSION);
   if (fromEnv) return { version: fromEnv, source: "env" };
 
-  const fetchFn = deps.fetchFn ?? fetch;
+  const getText = deps.getText ?? httpsGetText;
   try {
-    const res = await fetchFn(SW_URL, {
-      headers: { "user-agent": USER_AGENT, accept: "*/*" },
-      signal: AbortSignal.timeout(deps.timeoutMs ?? 5000),
-    });
-    if (res.ok) {
-      const rev = parseClientRevision(await res.text());
+    const res = await getText(SW_URL, SW_HEADERS, deps.timeoutMs ?? 5000);
+    if (res.status >= 200 && res.status < 300) {
+      const rev = parseClientRevision(res.body);
       if (rev) return { version: [2, 3000, rev], source: "live" };
       deps.warn?.("WhatsApp Web sw.js has no client_revision; using the bundled version list");
     } else {
