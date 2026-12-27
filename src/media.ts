@@ -1,6 +1,6 @@
-import type { Readable } from "node:stream";
-import { downloadMediaMessage, getUrlFromDirectPath, toBuffer } from "@whiskeysockets/baileys";
+import { getUrlFromDirectPath } from "@whiskeysockets/baileys";
 import type { Logger } from "pino";
+import { downloadMessageMedia } from "./media-download.js";
 import { defaultMediaRefreshAdapter, isMediaGoneError } from "./media-refresh.js";
 import type {
   DownloadMediaParams,
@@ -32,17 +32,12 @@ function mediaTypeToMessageKey(mediaType: MediaType): string {
 /**
  * Download media from WhatsApp using stored metadata.
  *
- * Two layers of retry for expired CDN URLs:
- * 1. Baileys' built-in: `downloadMediaMessage` calls `reuploadRequest` on
- *    HTTP 410/404.
- * 2. The {@link MediaRefreshAdapter} seam: on any other failure (connection
- *    errors, 403, 500, etc.) the adapter is invoked to refresh the URL and
- *    retry. The default adapter performs one `socket.updateMediaMessage`
- *    call followed by a single re-download; consumers may inject a custom
- *    adapter to add instrumentation, circuit-breakers, or alternative retry
- *    budgets.
+ * When the download fails (expired link, dropped connection, …) the
+ * {@link MediaRefreshAdapter} seam takes over. The default adapter asks the
+ * phone once for a fresh copy (`socket.updateMediaMessage`) and downloads that;
+ * consumers may inject another, for example one that never asks the phone.
  *
- * Neither runs again once the phone answered that it no longer has the file
+ * It does not run once the phone answered that it no longer has the file
  * (see {@link isMediaGoneError}).
  */
 export async function downloadMedia(
@@ -68,20 +63,9 @@ export async function downloadMedia(
   };
 
   try {
-    const result: Buffer | Readable = await downloadMediaMessage(
-      msg as any,
-      "buffer",
-      {},
-      {
-        logger,
-        reuploadRequest: socket.updateMediaMessage,
-      },
-    );
-    return Buffer.isBuffer(result) ? result : await toBuffer(result as any);
+    return await downloadMessageMedia(msg);
   } catch (error) {
     if (isMediaGoneError(error)) throw error;
-    // Baileys only retries on HTTP 410/404. Anything else (connection errors,
-    // 403, 500, …) lands here; delegate to the refresh adapter.
     return adapter.refreshAndRetry(msg, {
       socket,
       logger,
