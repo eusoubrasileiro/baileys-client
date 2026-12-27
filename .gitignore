@@ -11,3 +11,6 @@ coverage/
 .claude/plans/
 .claude/AGENT.md
 .claude/PLAN.md
+
+# Gate run logs
+.quality-gate/
