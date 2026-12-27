@@ -37,6 +37,7 @@ pnpm test:harness  # node:test suites for scripts/
 | `src/sender.ts` | `sendTextMessage()`, `sendMediaMessage()` — populate `errorKind` via `classifySenderError` on failure |
 | `src/sender-errors.ts` | `classifySenderError()` — maps thrown errors to `transient` / `permanent` / `unknown` |
 | `src/message-content.ts` | `extractMessageContent()` — polymorphic Baileys envelope → preview-string registry |
+| `src/vcard.ts` | `extractVCardPhones()` — phone numbers of a shared contact |
 | `src/utils.ts` | JID helpers, QR generation, media extraction, `parseMessage` (orchestrator) |
 | `src/lid.ts` | `makeLidResolver()` — typed surface over Baileys LID mapping store |
 | `src/index.ts` | Barrel export |
