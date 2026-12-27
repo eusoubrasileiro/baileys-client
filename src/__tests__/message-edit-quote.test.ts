@@ -110,10 +110,24 @@ describe("parseMessageEdit", () => {
       id: "m1",
       chat_jid: GROUP,
       sender: "111@lid",
+      sender_alt: null,
       is_from_me: false,
       content: "R$ 90",
       edited_at: new Date(1700000060_000),
     });
+  });
+
+  it("an edit carries the author's other address", () => {
+    const update = { message: { editedMessage: { message: { conversation: "x" } } } };
+    const pn = "5531991234567:3@s.whatsapp.net";
+    const bare = "5531991234567@s.whatsapp.net";
+    const direct = { remoteJid: ALICE, participant: undefined, remoteJidAlt: pn };
+
+    expect(edit(update, { participantAlt: pn })!.sender_alt).toBe(bare);
+    expect(edit(update, direct)!.sender_alt).toBe(bare);
+    // In a group the chat's twin is not the author; in our own 1:1 edit it is the other person.
+    expect(edit(update, { remoteJidAlt: pn })!.sender_alt).toBeNull();
+    expect(edit(update, { ...direct, fromMe: true })!.sender_alt).toBeNull();
   });
 
   it("renders an edited caption the way the original is rendered", () => {

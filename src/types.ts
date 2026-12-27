@@ -96,6 +96,8 @@ export type MessageEdit = {
   chat_jid: string;
   /** Who made the edit. Compare it with the author of the stored message before applying. */
   sender: string | null;
+  /** The other form (LID or phone number) of `sender`, when WhatsApp sends one. */
+  sender_alt: string | null;
   is_from_me: boolean;
   content: string;
   edited_at: Date;
