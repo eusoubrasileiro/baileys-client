@@ -194,16 +194,6 @@ describe("downloadMedia", () => {
       participant: "111@lid",
     });
   });
-
-  it("does not ask the phone again after it answered that the file is gone", async () => {
-    const socket = createMockSocket();
-    // Baileys' own reuploadRequest already asked, and the phone answered NOT_FOUND.
-    const gone = Object.assign(new Error("Failed to re-upload media (2)"), { data: { code: "2" } });
-    mockDownload.mockRejectedValue(gone);
-
-    await expect(downloadMedia(socket, baseParams, mockLogger)).rejects.toBe(gone);
-    expect(socket.updateMediaMessage).not.toHaveBeenCalled();
-  });
 });
 
 describe("isMediaGoneError", () => {

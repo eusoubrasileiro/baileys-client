@@ -1,8 +1,26 @@
 import { createDecipheriv, createHmac, timingSafeEqual } from "node:crypto";
-import { getMediaKeys, getUrlFromDirectPath } from "@whiskeysockets/baileys";
+import {
+  getMediaKeys,
+  getUrlFromDirectPath,
+  normalizeMessageContent,
+  type WAMessageContent,
+} from "@whiskeysockets/baileys";
 
 /** WhatsApp ends a media file with the first 10 bytes of HMAC-SHA256(macKey, iv + ciphertext). */
 const MAC_LENGTH = 10;
+
+/** Time limit for the whole download, so a stalled connection cannot hold the caller forever. */
+const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
+
+/** The content types that are media, with the name each has in WhatsApp's key derivation. */
+const MEDIA_CONTENT = [
+  ["imageMessage", "image"],
+  ["videoMessage", "video"],
+  ["ptvMessage", "ptv"],
+  ["audioMessage", "audio"],
+  ["documentMessage", "document"],
+  ["stickerMessage", "sticker"],
+] as const;
 
 interface MediaContent {
   mediaKey: Uint8Array;
@@ -22,26 +40,18 @@ interface MediaContent {
 export async function downloadMessageMedia(message: {
   message?: Record<string, unknown> | null;
 }): Promise<Buffer> {
-  const [name, content] = Object.entries(message.message ?? {}).find(([key]) =>
-    key.endsWith("Message"),
-  ) ?? ["", undefined];
-  const { mediaKey, directPath, url } = (content ?? {}) as MediaContent;
-  if (!mediaKey || !(directPath || url)) throw new Error("Message has no downloadable media");
+  const inner = normalizeMessageContent(message.message as WAMessageContent | null | undefined);
+  const [name, type] = MEDIA_CONTENT.find(([key]) => inner?.[key]) ?? [];
+  const { mediaKey, directPath, url } = ((name && inner?.[name]) || {}) as MediaContent;
+  if (!type || !mediaKey || !(directPath || url)) {
+    throw new Error("Message has no downloadable media");
+  }
 
   const from = directPath
     ? getUrlFromDirectPath(directPath, url ? new URL(url).host : undefined)
     : (url as string);
-  const response = await fetch(from, { headers: { Origin: "https://web.whatsapp.com" } });
-  if (!response.ok) {
-    await response.body?.cancel();
-    // Same shape as the errors of Baileys, so callers read the status in one place.
-    throw Object.assign(new Error(`WhatsApp refused the media file: HTTP ${response.status}`), {
-      output: { statusCode: response.status },
-    });
-  }
-  const file = Buffer.from(await response.arrayBuffer());
+  const file = await fetchFile(from);
 
-  const type = name.replace("Message", "") as Parameters<typeof getMediaKeys>[1];
   const { iv, cipherKey, macKey } = await getMediaKeys(mediaKey, type);
   const body = file.subarray(0, -MAC_LENGTH);
   const mac = createHmac("sha256", macKey as Uint8Array)
@@ -56,4 +66,29 @@ export async function downloadMessageMedia(message: {
   }
   const aes = createDecipheriv("aes-256-cbc", cipherKey, iv);
   return Buffer.concat([aes.update(body), aes.final()]);
+}
+
+/** The whole body of the file, or a rejection; never a part of it. */
+async function fetchFile(from: string): Promise<Buffer> {
+  const abort = new AbortController();
+  const timer = setTimeout(
+    () => abort.abort(new Error("Media download timed out")),
+    DOWNLOAD_TIMEOUT_MS,
+  );
+  try {
+    const response = await fetch(from, {
+      headers: { Origin: "https://web.whatsapp.com" },
+      signal: abort.signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      // Same shape as the errors of Baileys, so callers read the status in one place.
+      throw Object.assign(new Error(`WhatsApp refused the media file: HTTP ${response.status}`), {
+        output: { statusCode: response.status },
+      });
+    }
+    return Buffer.from(await response.arrayBuffer());
+  } finally {
+    clearTimeout(timer);
+  }
 }

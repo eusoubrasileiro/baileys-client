@@ -49,7 +49,7 @@ describe("baileys module surface", () => {
     expect(typeof toBuffer).toBe("function");
   });
 
-  it("reports a file the phone no longer has in the shape isMediaGoneError reads", () => {
+  it("a refused re-upload is recognised as gone", () => {
     const { NOT_FOUND, GENERAL_ERROR } = proto.MediaRetryNotification.ResultType;
     expect(NOT_FOUND).toBe(2);
 

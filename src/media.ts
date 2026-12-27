@@ -1,7 +1,7 @@
 import { getUrlFromDirectPath } from "@whiskeysockets/baileys";
 import type { Logger } from "pino";
 import { downloadMessageMedia } from "./media-download.js";
-import { defaultMediaRefreshAdapter, isMediaGoneError } from "./media-refresh.js";
+import { defaultMediaRefreshAdapter } from "./media-refresh.js";
 import type {
   DownloadMediaParams,
   MediaRefreshAdapter,
@@ -36,9 +36,7 @@ function mediaTypeToMessageKey(mediaType: MediaType): string {
  * {@link MediaRefreshAdapter} seam takes over. The default adapter asks the
  * phone once for a fresh copy (`socket.updateMediaMessage`) and downloads that;
  * consumers may inject another, for example one that never asks the phone.
- *
- * It does not run once the phone answered that it no longer has the file
- * (see {@link isMediaGoneError}).
+ * The phone's refusal reaches the caller unchanged (see `isMediaGoneError`).
  */
 export async function downloadMedia(
   socket: WhatsAppSocket,
@@ -65,7 +63,6 @@ export async function downloadMedia(
   try {
     return await downloadMessageMedia(msg);
   } catch (error) {
-    if (isMediaGoneError(error)) throw error;
     return adapter.refreshAndRetry(msg, {
       socket,
       logger,
