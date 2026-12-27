@@ -1,5 +1,6 @@
 import {
   DisconnectReason,
+  decodeMediaRetryNode,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
   getUrlFromDirectPath,
@@ -8,11 +9,13 @@ import {
   makeCacheableSignalKeyStore,
   makeWASocket,
   normalizeMessageContent,
+  proto,
   toBuffer,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isMediaGoneError } from "../media-refresh.js";
 
 // Contract tests pinning the @whiskeysockets/baileys API surface consumed by
 // this package. Must stay green across 7.0.0-rc.9 → rc13 → rc14.
@@ -44,6 +47,24 @@ describe("baileys module surface", () => {
     expect(typeof downloadMediaMessage).toBe("function");
     expect(typeof getUrlFromDirectPath).toBe("function");
     expect(typeof toBuffer).toBe("function");
+  });
+
+  it("reports a file the phone no longer has in the shape isMediaGoneError reads", () => {
+    const { NOT_FOUND, GENERAL_ERROR } = proto.MediaRetryNotification.ResultType;
+    expect(NOT_FOUND).toBe(2);
+
+    const refusal = (code: number) =>
+      decodeMediaRetryNode({
+        tag: "receipt",
+        attrs: { id: "m1" },
+        content: [
+          { tag: "rmr", attrs: { jid: "123@g.us", from_me: "false" } },
+          { tag: "error", attrs: { code: String(code) } },
+        ],
+      }).error;
+
+    expect(isMediaGoneError(refusal(NOT_FOUND))).toBe(true);
+    expect(isMediaGoneError(refusal(GENERAL_ERROR))).toBe(false);
   });
 
   it("DisconnectReason exposes the codes the reconnection path branches on", () => {

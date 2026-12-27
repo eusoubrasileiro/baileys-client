@@ -3,10 +3,12 @@ import {
   jidNormalizedUser,
   normalizeMessageContent,
   type WAMessage,
+  type WAMessageKey,
+  type WAMessageUpdate,
 } from "@whiskeysockets/baileys";
 import qrcode from "qrcode-terminal";
 import { extractMessageContent } from "./message-content.js";
-import type { MediaInfo, ParsedMessage } from "./types.js";
+import type { MediaInfo, MessageEdit, ParsedMessage } from "./types.js";
 
 // --- JID helpers ---
 
@@ -101,6 +103,44 @@ export function extractMediaInfo(message: WAMessage["message"]): MediaInfo | nul
 
 // --- Message parsing ---
 
+const QUOTE_EXCERPT_CHARS = 200;
+
+/** Author of a message: the group participant, the 1:1 contact, or null for our own 1:1 message. */
+function senderOf(key: WAMessageKey): string | null {
+  const isGroup = isJidGroup(key.remoteJid ?? undefined);
+  if (key.fromMe && !isGroup) return null;
+  const jid = key.participant || (key.fromMe || isGroup ? null : key.remoteJid);
+  return jid ? jidNormalizedUser(jid) : null;
+}
+
+function timestampToDate(seconds: WAMessage["messageTimestamp"]): Date {
+  return new Date(seconds != null ? Number(seconds) * 1000 : Date.now());
+}
+
+function excerpt(text: string): string {
+  const chars = [...text];
+  return chars.length > QUOTE_EXCERPT_CHARS
+    ? `${chars.slice(0, QUOTE_EXCERPT_CHARS).join("")}…`
+    : text;
+}
+
+type QuoteFields = Pick<ParsedMessage, "quoted_id" | "quoted_sender" | "quoted_text">;
+
+/** The quote lives in the `contextInfo` of whichever content type carries the reply. */
+function extractQuote(message: NonNullable<WAMessage["message"]>): QuoteFields {
+  for (const part of Object.values(message)) {
+    const context = part?.contextInfo;
+    if (!context?.stanzaId) continue;
+    const text = extractMessageContent(normalizeMessageContent(context.quotedMessage));
+    return {
+      quoted_id: context.stanzaId,
+      quoted_sender: context.participant ? jidNormalizedUser(context.participant) : null,
+      quoted_text: text ? excerpt(text) : null,
+    };
+  }
+  return { quoted_id: null, quoted_sender: null, quoted_text: null };
+}
+
 export function parseMessage(msg: WAMessage): ParsedMessage | null {
   if (!msg.message || !msg.key?.remoteJid) {
     return null;
@@ -112,22 +152,6 @@ export function parseMessage(msg: WAMessage): ParsedMessage | null {
   const content = extractMessageContent(message);
   if (!content) return null;
 
-  let timestampSeconds: number;
-  if (msg.messageTimestamp != null) {
-    timestampSeconds = Number(msg.messageTimestamp);
-  } else {
-    timestampSeconds = Date.now() / 1000;
-  }
-  const timestamp = new Date(timestampSeconds * 1000);
-
-  let senderJid: string | null | undefined = msg.key.participant;
-  if (!msg.key.fromMe && !senderJid && !isJidGroup(msg.key.remoteJid)) {
-    senderJid = msg.key.remoteJid;
-  }
-  if (msg.key.fromMe && !isJidGroup(msg.key.remoteJid)) {
-    senderJid = null;
-  }
-
   const mediaInfo = extractMediaInfo(message);
 
   const addressingMode = msg.key.addressingMode;
@@ -135,13 +159,16 @@ export function parseMessage(msg: WAMessage): ParsedMessage | null {
   return {
     id: msg.key.id!,
     chat_jid: msg.key.remoteJid,
-    sender: senderJid ? jidNormalizedUser(senderJid) : null,
+    sender: senderOf(msg.key),
     chat_jid_alt: msg.key.remoteJidAlt ?? null,
     sender_alt: msg.key.participantAlt ? jidNormalizedUser(msg.key.participantAlt) : null,
     addressing_mode: addressingMode === "pn" || addressingMode === "lid" ? addressingMode : null,
+    key_participant: msg.key.participant || null,
     content,
-    timestamp,
+    timestamp: timestampToDate(msg.messageTimestamp),
     is_from_me: msg.key.fromMe ?? false,
+    edited: Boolean(msg.message.editedMessage),
+    ...extractQuote(message),
     media_type: mediaInfo?.media_type ?? null,
     mimetype: mediaInfo?.mimetype ?? null,
     media_key: mediaInfo?.media_key ?? null,
@@ -150,5 +177,27 @@ export function parseMessage(msg: WAMessage): ParsedMessage | null {
     file_length: mediaInfo?.file_length ?? null,
     file_sha256: mediaInfo?.file_sha256 ?? null,
     file_enc_sha256: mediaInfo?.file_enc_sha256 ?? null,
+  };
+}
+
+/**
+ * Read an edit out of a `messages.update` entry, or null when it is something
+ * else. Baileys sends the same event after a media re-upload, with the plain
+ * message and no `editedMessage`, and for receipts and deletions.
+ */
+export function parseMessageEdit({ key, update }: WAMessageUpdate): MessageEdit | null {
+  const edited = update.message?.editedMessage?.message;
+  if (!edited || !key.id || !key.remoteJid) return null;
+
+  const content = extractMessageContent(normalizeMessageContent(edited));
+  if (!content) return null;
+
+  return {
+    id: key.id,
+    chat_jid: key.remoteJid,
+    sender: senderOf(key),
+    is_from_me: key.fromMe ?? false,
+    content,
+    edited_at: timestampToDate(update.messageTimestamp),
   };
 }

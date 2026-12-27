@@ -13,6 +13,7 @@ vi.mock("@whiskeysockets/baileys", () => ({
 }));
 
 import { downloadMedia } from "../media.js";
+import { isMediaGoneError } from "../media-refresh.js";
 import type { DownloadMediaParams, MediaRefreshAdapter, MediaType } from "../types.js";
 
 function createMockSocket(overrides: any = {}) {
@@ -182,5 +183,45 @@ describe("downloadMedia", () => {
 
     expect(result).toEqual(Buffer.from("ok"));
     expect(customAdapter.refreshAndRetry).not.toHaveBeenCalled();
+  });
+
+  it("sends the group participant in the key, so the phone can find the message", async () => {
+    mockDownloadMediaMessage.mockResolvedValue(Buffer.from("ok"));
+
+    await downloadMedia(
+      createMockSocket(),
+      { ...baseParams, chatJid: "123@g.us", participant: "111@lid" },
+      mockLogger,
+    );
+
+    expect(mockDownloadMediaMessage.mock.calls[0][0].key).toStrictEqual({
+      remoteJid: "123@g.us",
+      id: "msg-123",
+      fromMe: false,
+      participant: "111@lid",
+    });
+  });
+
+  it("does not ask the phone again after it answered that the file is gone", async () => {
+    const socket = createMockSocket();
+    // Baileys' own reuploadRequest already asked, and the phone answered NOT_FOUND.
+    const gone = Object.assign(new Error("Failed to re-upload media (2)"), { data: { code: "2" } });
+    mockDownloadMediaMessage.mockRejectedValue(gone);
+
+    await expect(downloadMedia(socket, baseParams, mockLogger)).rejects.toBe(gone);
+    expect(socket.updateMediaMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("isMediaGoneError", () => {
+  it.each([
+    ["the error node of a refused re-upload", { data: { code: "2" } }, true],
+    ["a decrypted NOT_FOUND notification", { data: { result: 2 } }, true],
+    ["another re-upload failure", { data: { code: "1" } }, false],
+    ["an HTTP 404 from the CDN", { status: 404, data: { url: "https://mmg" } }, false],
+    ["an error without data", new Error("ETIMEDOUT"), false],
+    ["no error", undefined, false],
+  ])("%s", (_name, error, expected) => {
+    expect(isMediaGoneError(error)).toBe(expected);
   });
 });

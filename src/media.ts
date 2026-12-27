@@ -1,7 +1,7 @@
 import type { Readable } from "node:stream";
 import { downloadMediaMessage, getUrlFromDirectPath, toBuffer } from "@whiskeysockets/baileys";
 import type { Logger } from "pino";
-import { defaultMediaRefreshAdapter } from "./media-refresh.js";
+import { defaultMediaRefreshAdapter, isMediaGoneError } from "./media-refresh.js";
 import type {
   DownloadMediaParams,
   MediaRefreshAdapter,
@@ -41,6 +41,9 @@ function mediaTypeToMessageKey(mediaType: MediaType): string {
  *    call followed by a single re-download; consumers may inject a custom
  *    adapter to add instrumentation, circuit-breakers, or alternative retry
  *    budgets.
+ *
+ * Neither runs again once the phone answered that it no longer has the file
+ * (see {@link isMediaGoneError}).
  */
 export async function downloadMedia(
   socket: WhatsAppSocket,
@@ -48,12 +51,13 @@ export async function downloadMedia(
   logger: Logger,
   adapter: MediaRefreshAdapter = defaultMediaRefreshAdapter(),
 ): Promise<Buffer> {
-  const { mediaKey, directPath, mediaUrl, mediaType, messageId, chatJid, fromMe } = params;
+  const { mediaKey, directPath, mediaUrl, mediaType, messageId, chatJid, fromMe, participant } =
+    params;
   const mediaKeyBuffer = new Uint8Array(Buffer.from(mediaKey, "base64"));
 
   const messageKey = mediaTypeToMessageKey(mediaType);
   const msg = {
-    key: { remoteJid: chatJid, id: messageId, fromMe },
+    key: { remoteJid: chatJid, id: messageId, fromMe, ...(participant ? { participant } : {}) },
     message: {
       [messageKey]: {
         mediaKey: mediaKeyBuffer,
@@ -75,6 +79,7 @@ export async function downloadMedia(
     );
     return Buffer.isBuffer(result) ? result : await toBuffer(result as any);
   } catch (error) {
+    if (isMediaGoneError(error)) throw error;
     // Baileys only retries on HTTP 410/404. Anything else (connection errors,
     // 403, 500, …) lands here; delegate to the refresh adapter.
     return adapter.refreshAndRetry(msg, {
