@@ -12,6 +12,9 @@ const MAC_LENGTH = 10;
 /** Time limit for the whole download, so a stalled connection cannot hold the caller forever. */
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 
+/** Largest file accepted, so a sender cannot fill the memory of the process. */
+const MAX_MEDIA_BYTES = 512 * 1024 * 1024;
+
 /** The content types that are media, with the name each has in WhatsApp's key derivation. */
 const MEDIA_CONTENT = [
   ["imageMessage", "image"],
@@ -35,6 +38,8 @@ interface MediaContent {
  * its errors: when WhatsApp drops the connection halfway, that error is thrown outside any promise
  * and ends the process. It also does not check the file's signature, so a cut file could pass.
  *
+ * The file is fetched over https from WhatsApp's hosts only, up to {@link MAX_MEDIA_BYTES}.
+ *
  * @throws an error with `output.statusCode` when WhatsApp's file server refuses the file.
  */
 export async function downloadMessageMedia(message: {
@@ -47,10 +52,7 @@ export async function downloadMessageMedia(message: {
     throw new Error("Message has no downloadable media");
   }
 
-  const from = directPath
-    ? getUrlFromDirectPath(directPath, url ? new URL(url).host : undefined)
-    : (url as string);
-  const file = await fetchFile(from);
+  const file = await fetchFile(mediaAddress(directPath, url));
 
   const { iv, cipherKey, macKey } = await getMediaKeys(mediaKey, type);
   const body = file.subarray(0, -MAC_LENGTH);
@@ -68,6 +70,22 @@ export async function downloadMessageMedia(message: {
   return Buffer.concat([aes.update(body), aes.final()]);
 }
 
+const isWhatsAppHost = (host: string) => host === "whatsapp.net" || host.endsWith(".whatsapp.net");
+
+/**
+ * Where to fetch the file from. Both fields are written by the sender, so neither is trusted: a
+ * direct path must be a path, and the host must be one of WhatsApp's.
+ */
+function mediaAddress(directPath?: string | null, url?: string | null): string {
+  const given = url && URL.canParse(url) ? new URL(url) : undefined;
+  if (directPath && /^\/(?!\/)/.test(directPath)) {
+    const host = given && isWhatsAppHost(given.hostname) ? given.hostname : undefined;
+    return getUrlFromDirectPath(directPath, host);
+  }
+  if (given?.protocol === "https:" && isWhatsAppHost(given.hostname)) return given.href;
+  throw new Error("Media address is not an https address of WhatsApp");
+}
+
 /** The whole body of the file, or a rejection; never a part of it. */
 async function fetchFile(from: string): Promise<Buffer> {
   const abort = new AbortController();
@@ -79,6 +97,7 @@ async function fetchFile(from: string): Promise<Buffer> {
     const response = await fetch(from, {
       headers: { Origin: "https://web.whatsapp.com" },
       signal: abort.signal,
+      redirect: "error",
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -87,8 +106,26 @@ async function fetchFile(from: string): Promise<Buffer> {
         output: { statusCode: response.status },
       });
     }
-    return Buffer.from(await response.arrayBuffer());
+    return await readBody(response);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Reads the body, giving up as soon as it is known to pass {@link MAX_MEDIA_BYTES}. */
+async function readBody(response: Response): Promise<Buffer> {
+  const tooBig = () => new Error("Media file is over the size limit");
+  if (Number(response.headers.get("content-length")) > MAX_MEDIA_BYTES) {
+    await response.body?.cancel();
+    throw tooBig();
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // Leaving the loop by a throw cancels the body.
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > MAX_MEDIA_BYTES) throw tooBig();
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
 }

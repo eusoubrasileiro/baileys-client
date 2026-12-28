@@ -44,8 +44,95 @@ it("downloads and decrypts a file", async () => {
   answer = (res) => res.end(file);
   expect(await downloadMessageMedia(message())).toEqual(plain);
   expect(askedFor).toBe("https://mmg.whatsapp.net/v/x?oe=1");
-  await downloadMessageMedia(message("https://media.other.net/old"));
-  expect(askedFor).toBe("https://media.other.net/v/x?oe=1");
+  await downloadMessageMedia(message("https://media-gru1-1.cdn.whatsapp.net/old"));
+  expect(askedFor).toBe("https://media-gru1-1.cdn.whatsapp.net/v/x?oe=1");
+});
+
+/** A message with any address a sender could put in it. */
+const addressed = (directPath?: string, url?: string) => ({
+  message: { audioMessage: { mediaKey, directPath, url } },
+});
+
+/** Replaces the server with a plain `fetch` stub, so every request made is recorded. */
+function recordRequests(respond: () => Response) {
+  const spy = vi.fn(async (_url: string, _init: RequestInit) => respond());
+  vi.stubGlobal("fetch", spy);
+  return spy;
+}
+
+it("never requests a host outside WhatsApp", async () => {
+  const file = await encrypted();
+  const spy = recordRequests(() => new Response(new Uint8Array(file)));
+  for (const url of [
+    "https://evil.example/x",
+    "https://evilwhatsapp.net/x",
+    "https://mmg.whatsapp.net.evil.example/x",
+    "https://mmg.whatsapp.net@evil.example/x",
+    "http://mmg.whatsapp.net/x",
+    "not a url",
+  ]) {
+    await expect(downloadMessageMedia(addressed(undefined, url))).rejects.toThrow(/WhatsApp/);
+  }
+  expect(spy).not.toHaveBeenCalled();
+
+  // With a direct path, a foreign host is replaced by WhatsApp's own.
+  await downloadMessageMedia(message("https://evil.example/old"));
+  expect(spy.mock.calls.map(([url]) => url)).toEqual(["https://mmg.whatsapp.net/v/x?oe=1"]);
+
+  await downloadMessageMedia(addressed(undefined, "https://whatsapp.net/x"));
+  expect(spy.mock.lastCall?.[0]).toBe("https://whatsapp.net/x");
+});
+
+it("refuses a direct path that names another host", async () => {
+  const file = await encrypted();
+  const spy = recordRequests(() => new Response(new Uint8Array(file)));
+  for (const directPath of ["//evil.example/x", "@evil.example/x", ".evil.example/x"]) {
+    await expect(downloadMessageMedia(addressed(directPath))).rejects.toThrow(/WhatsApp/);
+    await expect(
+      downloadMessageMedia(addressed(directPath, "https://evil.example/x")),
+    ).rejects.toThrow(/WhatsApp/);
+  }
+  expect(spy).not.toHaveBeenCalled();
+
+  await downloadMessageMedia(addressed("//evil.example/x", "https://mmg.whatsapp.net/real"));
+  expect(spy.mock.lastCall?.[0]).toBe("https://mmg.whatsapp.net/real");
+});
+
+it("does not follow a redirect", async () => {
+  const file = await encrypted();
+  answer = (res) => {
+    answer = (next) => next.end(file);
+    res.writeHead(302, { location: "/elsewhere" }).end();
+  };
+  await expect(downloadMessageMedia(message())).rejects.toThrow(/fetch failed/);
+});
+
+it("stops a file over the size limit", async () => {
+  const limit = 512 * 1024 * 1024;
+  const chunk = new Uint8Array(1024 * 1024); // the same memory each time
+  let sent = 0;
+  const cancel = vi.fn();
+  const endless = () =>
+    new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.length;
+        controller.enqueue(chunk);
+      },
+      cancel,
+    });
+
+  recordRequests(() => new Response(endless()));
+  await expect(downloadMessageMedia(message())).rejects.toThrow(/size limit/);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(sent).toBeLessThanOrEqual(limit + 3 * chunk.length);
+
+  // An announced size is refused before the body is read.
+  sent = 0;
+  const headers = { "content-length": String(limit + 1) };
+  recordRequests(() => new Response(endless(), { headers }));
+  await expect(downloadMessageMedia(message())).rejects.toThrow(/size limit/);
+  expect(cancel).toHaveBeenCalledTimes(2);
+  expect(sent).toBeLessThanOrEqual(chunk.length);
 });
 
 it("rejects when the connection drops halfway, instead of ending the process", async () => {
