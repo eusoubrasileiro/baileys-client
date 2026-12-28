@@ -1,19 +1,6 @@
 import { downloadMessageMedia } from "./media-download.js";
 import type { MediaRefreshAdapter, MediaRefreshContext } from "./types.js";
 
-/** `proto.MediaRetryNotification.ResultType.NOT_FOUND` */
-const RETRY_NOT_FOUND = 2;
-
-/**
- * True when the phone answered a re-upload request with "not found": it no
- * longer has the file, so asking again cannot help. An HTTP 404 from the CDN is
- * not this; it only means the link expired.
- */
-export function isMediaGoneError(error: unknown): boolean {
-  const data = (error as { data?: { code?: unknown; result?: unknown } } | undefined)?.data;
-  return Number(data?.code) === RETRY_NOT_FOUND || data?.result === RETRY_NOT_FOUND;
-}
-
 /**
  * Default {@link MediaRefreshAdapter} — preserves historic behaviour:
  *

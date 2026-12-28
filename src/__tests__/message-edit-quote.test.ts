@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseMessage, parseMessageEdit } from "../utils.js";
+import { parseMessage } from "../utils.js";
 
 const GROUP = "123456789@g.us";
 const ALICE = "11122233344455@lid";
@@ -90,76 +90,5 @@ describe("parseMessage — original key and merged edits", () => {
     const parsed = parseMessage(upsert({ editedMessage: { message: { conversation: "R$ 90" } } }));
 
     expect(parsed).toMatchObject({ id: "m1", content: "R$ 90", edited: true });
-  });
-});
-
-describe("parseMessageEdit", () => {
-  const edit = (update: unknown, key: Record<string, unknown> = {}) =>
-    parseMessageEdit({
-      key: { id: "m1", remoteJid: GROUP, participant: "111:7@lid", fromMe: false, ...key },
-      update,
-    } as any);
-
-  it("returns the new text, the author and the time of the edit", () => {
-    expect(
-      edit({
-        message: { editedMessage: { message: { conversation: "R$ 90" } } },
-        messageTimestamp: 1700000060,
-      }),
-    ).toEqual({
-      id: "m1",
-      chat_jid: GROUP,
-      sender: "111@lid",
-      sender_alt: null,
-      is_from_me: false,
-      content: "R$ 90",
-      edited_at: new Date(1700000060_000),
-    });
-  });
-
-  it("an edit carries the author's other address", () => {
-    const update = { message: { editedMessage: { message: { conversation: "x" } } } };
-    const pn = "5531991234567:3@s.whatsapp.net";
-    const bare = "5531991234567@s.whatsapp.net";
-    const direct = { remoteJid: ALICE, participant: undefined, remoteJidAlt: pn };
-
-    expect(edit(update, { participantAlt: pn })!.sender_alt).toBe(bare);
-    expect(edit(update, direct)!.sender_alt).toBe(bare);
-    // In a group the chat's twin is not the author; in our own 1:1 edit it is the other person.
-    expect(edit(update, { remoteJidAlt: pn })!.sender_alt).toBeNull();
-    expect(edit(update, { ...direct, fromMe: true })!.sender_alt).toBeNull();
-  });
-
-  it("renders an edited caption the way the original is rendered", () => {
-    const result = edit({
-      message: { editedMessage: { message: { imageMessage: { caption: "new" } } } },
-    });
-
-    expect(result!.content).toBe("[Image] new");
-  });
-
-  it("uses the chat as the author of a 1:1 edit and no author for our own", () => {
-    const update = { message: { editedMessage: { message: { conversation: "x" } } } };
-
-    expect(edit(update, { remoteJid: ALICE, participant: undefined })!.sender).toBe(ALICE);
-    expect(edit(update, { remoteJid: ALICE, participant: undefined, fromMe: true })).toMatchObject({
-      sender: null,
-      is_from_me: true,
-    });
-  });
-
-  it("ignores updates that are not edits", () => {
-    // Baileys emits this one after the phone re-uploads media.
-    expect(edit({ message: { imageMessage: { caption: "c", url: "https://fresh" } } })).toBeNull();
-    expect(edit({ message: null, messageStubType: 1 })).toBeNull();
-    expect(edit({ status: 3 })).toBeNull();
-  });
-
-  it("ignores an edit it cannot attribute or read", () => {
-    const update = { message: { editedMessage: { message: { conversation: "x" } } } };
-
-    expect(edit(update, { id: undefined })).toBeNull();
-    expect(edit(update, { remoteJid: undefined })).toBeNull();
-    expect(edit({ message: { editedMessage: { message: {} } } })).toBeNull();
   });
 });

@@ -9,7 +9,6 @@ vi.mock("../media-download.js", () => ({ downloadMessageMedia: mockDownload }));
 vi.mock("@whiskeysockets/baileys", () => ({ getUrlFromDirectPath: mockGetUrlFromDirectPath }));
 
 import { downloadMedia } from "../media.js";
-import { isMediaGoneError } from "../media-refresh.js";
 import type { DownloadMediaParams, MediaRefreshAdapter, MediaType } from "../types.js";
 
 function createMockSocket(overrides: any = {}) {
@@ -193,18 +192,5 @@ describe("downloadMedia", () => {
       fromMe: false,
       participant: "111@lid",
     });
-  });
-});
-
-describe("isMediaGoneError", () => {
-  it.each([
-    ["the error node of a refused re-upload", { data: { code: "2" } }, true],
-    ["a decrypted NOT_FOUND notification", { data: { result: 2 } }, true],
-    ["another re-upload failure", { data: { code: "1" } }, false],
-    ["an HTTP 404 from the CDN", { status: 404, data: { url: "https://mmg" } }, false],
-    ["an error without data", new Error("ETIMEDOUT"), false],
-    ["no error", undefined, false],
-  ])("%s", (_name, error, expected) => {
-    expect(isMediaGoneError(error)).toBe(expected);
   });
 });

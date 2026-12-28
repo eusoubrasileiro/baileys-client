@@ -4,11 +4,10 @@ import {
   normalizeMessageContent,
   type WAMessage,
   type WAMessageKey,
-  type WAMessageUpdate,
 } from "@whiskeysockets/baileys";
 import qrcode from "qrcode-terminal";
 import { extractMessageContent } from "./message-content.js";
-import type { MediaInfo, MessageEdit, ParsedMessage } from "./types.js";
+import type { MediaInfo, ParsedMessage } from "./types.js";
 
 // --- JID helpers ---
 
@@ -113,14 +112,6 @@ function senderOf(key: WAMessageKey): string | null {
   return jid ? jidNormalizedUser(jid) : null;
 }
 
-/** The other form of the address `senderOf` returns, only as WhatsApp sent it. */
-function senderAltOf(key: WAMessageKey): string | null {
-  const isGroup = isJidGroup(key.remoteJid ?? undefined);
-  if (key.fromMe && !isGroup) return null;
-  const jid = isGroup ? key.participantAlt : key.remoteJidAlt;
-  return jid ? jidNormalizedUser(jid) : null;
-}
-
 function timestampToDate(seconds: WAMessage["messageTimestamp"]): Date {
   return new Date(seconds != null ? Number(seconds) * 1000 : Date.now());
 }
@@ -185,28 +176,5 @@ export function parseMessage(msg: WAMessage): ParsedMessage | null {
     file_length: mediaInfo?.file_length ?? null,
     file_sha256: mediaInfo?.file_sha256 ?? null,
     file_enc_sha256: mediaInfo?.file_enc_sha256 ?? null,
-  };
-}
-
-/**
- * Read an edit out of a `messages.update` entry, or null when it is something
- * else. Baileys sends the same event after a media re-upload, with the plain
- * message and no `editedMessage`, and for receipts and deletions.
- */
-export function parseMessageEdit({ key, update }: WAMessageUpdate): MessageEdit | null {
-  const edited = update.message?.editedMessage?.message;
-  if (!edited || !key.id || !key.remoteJid) return null;
-
-  const content = extractMessageContent(normalizeMessageContent(edited));
-  if (!content) return null;
-
-  return {
-    id: key.id,
-    chat_jid: key.remoteJid,
-    sender: senderOf(key),
-    sender_alt: senderAltOf(key),
-    is_from_me: key.fromMe ?? false,
-    content,
-    edited_at: timestampToDate(update.messageTimestamp),
   };
 }

@@ -36,7 +36,7 @@ function mediaTypeToMessageKey(mediaType: MediaType): string {
  * {@link MediaRefreshAdapter} seam takes over. The default adapter asks the
  * phone once for a fresh copy (`socket.updateMediaMessage`) and downloads that;
  * consumers may inject another, for example one that never asks the phone.
- * The phone's refusal reaches the caller unchanged (see `isMediaGoneError`).
+ * The phone's refusal reaches the caller unchanged.
  */
 export async function downloadMedia(
   socket: WhatsAppSocket,

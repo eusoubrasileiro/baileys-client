@@ -3,7 +3,7 @@ export { handleConnectionClose } from "./connection-handler.js";
 export { createEventDispatcher } from "./event-dispatcher.js";
 export { makeLidResolver } from "./lid.js";
 export { downloadMedia } from "./media.js";
-export { defaultMediaRefreshAdapter, isMediaGoneError } from "./media-refresh.js";
+export { defaultMediaRefreshAdapter } from "./media-refresh.js";
 export { extractMessageContent } from "./message-content.js";
 export {
   DEFAULT_ATTEMPT_TIMEOUT_MS,
@@ -28,7 +28,6 @@ export type {
   MediaType,
   MessageContent,
   MessageContentExtractor,
-  MessageEdit,
   ParsedMessage,
   ReconnectionStrategy,
   SenderErrorKind,
@@ -46,6 +45,5 @@ export {
   mimetypeToExtension,
   normalizeJid,
   parseMessage,
-  parseMessageEdit,
   phoneToJid,
 } from "./utils.js";

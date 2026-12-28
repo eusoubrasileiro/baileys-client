@@ -97,8 +97,6 @@ const result = await sendTextMessage(socket, jid, "Hello!", logger);
 - `isGroupJid(jid)` / `isLidJid(jid)` — checks `@g.us` / `@lid`
 - `makeLidResolver(socket)` — `getPNForLID(lid)` / `getLIDForPN(pn)` over Baileys' LID mapping store
 - `parseMessage(msg)` — extracts text/media content into a flat `ParsedMessage`
-- `parseMessageEdit(update)` — new text and author of an edited message, from `onMessagesUpdate`; `null` for any other update
-- `isMediaGoneError(error)` — true when the phone answered that it no longer has the file
 - `extractMessageContent(content)` — preview string for any Baileys message envelope
 - `extractMediaInfo(message)` — pulls media metadata from a WAMessage
 - `mimetypeToExtension` — mimetype → file-extension map
