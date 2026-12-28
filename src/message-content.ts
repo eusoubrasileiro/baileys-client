@@ -1,4 +1,5 @@
 import type { WAMessage } from "@whiskeysockets/baileys";
+import { extractVCardPhones } from "./vcard.js";
 
 /**
  * Baileys envelope (already unwrapped from view-once / ephemeral /
@@ -12,6 +13,14 @@ export type MessageContent = NonNullable<WAMessage["message"]>;
  * (e.g. the field is missing).
  */
 export type MessageContentExtractor = (content: MessageContent) => string | null;
+
+/** `[Contact] Name (number, …)`, or the numbers alone when the contact has no name. */
+function describeContact(contact: MessageContent["contactMessage"]): string | null {
+  const phones = extractVCardPhones(contact?.vcard).join(", ");
+  const name = contact?.displayName;
+  if (!name) return phones ? `[Contact] ${phones}` : null;
+  return phones ? `[Contact] ${name} (${phones})` : `[Contact] ${name}`;
+}
 
 /**
  * Ordered registry: first extractor returning a non-null string wins.
@@ -32,7 +41,7 @@ const captionExtractors: MessageContentExtractor[] = [
   (m) => (m.audioMessage ? "[Audio]" : null),
   (m) => (m.stickerMessage ? "[Sticker]" : null),
   (m) => (m.locationMessage?.address ? `[Location] ${m.locationMessage.address}` : null),
-  (m) => (m.contactMessage?.displayName ? `[Contact] ${m.contactMessage.displayName}` : null),
+  (m) => describeContact(m.contactMessage),
   (m) => (m.pollCreationMessage?.name ? `[Poll] ${m.pollCreationMessage.name}` : null),
 ];
 

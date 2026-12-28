@@ -142,7 +142,72 @@ describe("extractMessageContent", () => {
     ).toBe("[Contact] Alice");
   });
 
-  it("returns null for contact without displayName", () => {
+  describe("shared contact phone numbers", () => {
+    const card = (lines: string[]) => ["BEGIN:VCARD", "VERSION:3.0", ...lines, "END:VCARD"];
+    const contact = (displayName: string | undefined, lines: string[], eol = "\n") =>
+      extractMessageContent({
+        contactMessage: { displayName, vcard: card(lines).join(eol) },
+      } as MsgContent);
+
+    it("reads the number of an Android vCard", () => {
+      expect(
+        contact("Alice", [
+          "N:;Alice;;;",
+          "FN:Alice",
+          "TEL;type=CELL;waid=5511999990001:+55 11 99999-0001",
+        ]),
+      ).toBe("[Contact] Alice (+55 11 99999-0001)");
+    });
+
+    it("reads the grouped field of an iPhone vCard", () => {
+      expect(
+        contact(
+          "Bob",
+          [
+            "N:Silva;Bob;;;",
+            "FN:Bob Silva",
+            "item1.TEL;waid=5511999990002:+55 11 99999-0002",
+            "item1.X-ABLabel:Celular",
+          ],
+          "\r\n",
+        ),
+      ).toBe("[Contact] Bob (+55 11 99999-0002)");
+    });
+
+    it("lists every number once, in card order", () => {
+      expect(
+        contact("Carol", [
+          "TEL;type=CELL:+55 11 99999-0003",
+          "TEL;type=WORK:+55 11 3333-0003",
+          "item2.TEL:+5511999990003",
+        ]),
+      ).toBe("[Contact] Carol (+55 11 99999-0003, +55 11 3333-0003)");
+    });
+
+    it("stores the number alone when there is no name", () => {
+      expect(contact(undefined, ["TEL:+55 11 99999-0004"])).toBe("[Contact] +55 11 99999-0004");
+    });
+
+    it("joins a folded line before reading it", () => {
+      expect(
+        contact("Dave", ["TEL;type=CELL;waid=5511999990005:+55 11 9", " 9999-0005"], "\r\n"),
+      ).toBe("[Contact] Dave (+55 11 99999-0005)");
+    });
+
+    it("drops the tel: prefix of a vCard 4 number", () => {
+      expect(contact("Erin", ["TEL;VALUE=uri:tel:+55-11-99999-0006"])).toBe(
+        "[Contact] Erin (+55-11-99999-0006)",
+      );
+    });
+
+    it("ignores an empty number and fields that only contain TEL", () => {
+      expect(contact("Frank", ["TEL;type=CELL:", "X-TEL:123", "NOTE:TEL:456"])).toBe(
+        "[Contact] Frank",
+      );
+    });
+  });
+
+  it("returns null for contact with neither a name nor a number", () => {
     expect(
       extractMessageContent({
         contactMessage: { vcard: "BEGIN:VCARD\nEND:VCARD" },
