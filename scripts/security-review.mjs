@@ -453,7 +453,7 @@ function main() {
     branch,
   });
 
-  const prompt = buildPrompt(diff, report, pushedFiles, commitMessage, whyParagraph);
+  const prompt = buildPrompt(diff, report, pushedFiles, commitMessage, whyParagraph, plan);
 
   const claudeResult = callClaudeStructured({
     model: "sonnet",
@@ -592,7 +592,7 @@ function main() {
     }
   }
 
-  process.stdout.write(`${GREEN}[security-review] APPROVE${RESET}: ${entry.justification}\n`, plan);
+  process.stdout.write(`${GREEN}[security-review] APPROVE${RESET}: ${entry.justification}\n`);
   process.exit(0);
 }
 

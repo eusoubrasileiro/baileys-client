@@ -1,15 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockDownloadMediaMessage, mockToBuffer } = vi.hoisted(() => ({
-  mockDownloadMediaMessage: vi.fn(),
-  mockToBuffer: vi.fn(),
+const { mockDownload } = vi.hoisted(() => ({
+  mockDownload: vi.fn(),
 }));
 
-vi.mock("@whiskeysockets/baileys", () => ({
-  downloadMediaMessage: mockDownloadMediaMessage,
-  getUrlFromDirectPath: vi.fn(),
-  toBuffer: mockToBuffer,
-}));
+vi.mock("../media-download.js", () => ({ downloadMessageMedia: mockDownload }));
 
 import { defaultMediaRefreshAdapter } from "../media-refresh.js";
 import type { MediaRefreshContext } from "../types.js";
@@ -67,7 +62,7 @@ describe("defaultMediaRefreshAdapter", () => {
     };
     const socket = createMockSocket();
     socket.updateMediaMessage.mockResolvedValue(refreshedMsg);
-    mockDownloadMediaMessage.mockResolvedValue(Buffer.from("fresh-bytes"));
+    mockDownload.mockResolvedValue(Buffer.from("fresh-bytes"));
 
     const adapter = defaultMediaRefreshAdapter();
     const result = await adapter.refreshAndRetry(baseMessage, makeCtx(socket));
@@ -75,16 +70,16 @@ describe("defaultMediaRefreshAdapter", () => {
     expect(result).toEqual(Buffer.from("fresh-bytes"));
     expect(socket.updateMediaMessage).toHaveBeenCalledOnce();
     expect(socket.updateMediaMessage).toHaveBeenCalledWith(baseMessage);
-    expect(mockDownloadMediaMessage).toHaveBeenCalledOnce();
+    expect(mockDownload).toHaveBeenCalledOnce();
     // Second download must be against the *refreshed* message.
-    expect(mockDownloadMediaMessage.mock.calls[0][0]).toBe(refreshedMsg);
+    expect(mockDownload.mock.calls[0][0]).toBe(refreshedMsg);
   });
 
   it("propagates the error when the retried download also fails", async () => {
     const refreshedMsg = { key: baseMessage.key, message: {} };
     const socket = createMockSocket();
     socket.updateMediaMessage.mockResolvedValue(refreshedMsg);
-    mockDownloadMediaMessage.mockRejectedValue(new Error("still broken"));
+    mockDownload.mockRejectedValue(new Error("still broken"));
 
     const adapter = defaultMediaRefreshAdapter();
 
@@ -102,20 +97,6 @@ describe("defaultMediaRefreshAdapter", () => {
     await expect(adapter.refreshAndRetry(baseMessage, makeCtx(socket))).rejects.toThrow(
       "refresh failed",
     );
-    expect(mockDownloadMediaMessage).not.toHaveBeenCalled();
-  });
-
-  it("converts a Readable stream from downloadMediaMessage into a Buffer", async () => {
-    const socket = createMockSocket();
-    socket.updateMediaMessage.mockResolvedValue(baseMessage);
-    const fakeStream = { pipe: vi.fn() };
-    mockDownloadMediaMessage.mockResolvedValue(fakeStream as any);
-    mockToBuffer.mockResolvedValue(Buffer.from("from-stream"));
-
-    const adapter = defaultMediaRefreshAdapter();
-    const result = await adapter.refreshAndRetry(baseMessage, makeCtx(socket));
-
-    expect(result).toEqual(Buffer.from("from-stream"));
-    expect(mockToBuffer).toHaveBeenCalledWith(fakeStream);
+    expect(mockDownload).not.toHaveBeenCalled();
   });
 });

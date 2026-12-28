@@ -63,9 +63,23 @@ export type ParsedMessage = {
   sender_alt?: string | null;
   /** Which JID type WhatsApp prefers for this chat: "pn" or "lid". */
   addressing_mode?: "pn" | "lid" | null;
+  /**
+   * `key.participant` exactly as WhatsApp sent it (groups only). `sender` is
+   * normalized; asking the phone to re-upload media needs the original.
+   */
+  key_participant?: string | null;
   content: string;
   timestamp: Date;
   is_from_me: boolean;
+  /**
+   * True when Baileys merged an edit into the message before delivering it, so
+   * `content` is already the edited text.
+   */
+  edited?: boolean;
+  /** The message this one replies to: its id, author and a short excerpt. */
+  quoted_id?: string | null;
+  quoted_sender?: string | null;
+  quoted_text?: string | null;
   media_type: string | null;
   mimetype: string | null;
   media_key: string | null;
@@ -155,6 +169,8 @@ export type DownloadMediaParams = {
   messageId: string;
   chatJid: string;
   fromMe: boolean;
+  /** Original `key.participant` of a group message. Without it the phone cannot find the message. */
+  participant?: string | null;
 };
 
 /**

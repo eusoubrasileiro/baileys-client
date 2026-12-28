@@ -1,16 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockDownloadMediaMessage, mockGetUrlFromDirectPath, mockToBuffer } = vi.hoisted(() => ({
-  mockDownloadMediaMessage: vi.fn(),
+const { mockDownload, mockGetUrlFromDirectPath } = vi.hoisted(() => ({
+  mockDownload: vi.fn(),
   mockGetUrlFromDirectPath: vi.fn(),
-  mockToBuffer: vi.fn(),
 }));
 
-vi.mock("@whiskeysockets/baileys", () => ({
-  downloadMediaMessage: mockDownloadMediaMessage,
-  getUrlFromDirectPath: mockGetUrlFromDirectPath,
-  toBuffer: mockToBuffer,
-}));
+vi.mock("../media-download.js", () => ({ downloadMessageMedia: mockDownload }));
+vi.mock("@whiskeysockets/baileys", () => ({ getUrlFromDirectPath: mockGetUrlFromDirectPath }));
 
 import { downloadMedia } from "../media.js";
 import type { DownloadMediaParams, MediaRefreshAdapter, MediaType } from "../types.js";
@@ -51,18 +47,15 @@ describe("downloadMedia", () => {
 
   it("returns buffer on successful download", async () => {
     const expectedBuffer = Buffer.from("image-data");
-    mockDownloadMediaMessage.mockResolvedValue(expectedBuffer);
+    mockDownload.mockResolvedValue(expectedBuffer);
 
     const result = await downloadMedia(createMockSocket(), baseParams, mockLogger);
 
     expect(result).toEqual(expectedBuffer);
-    expect(mockDownloadMediaMessage).toHaveBeenCalledWith(
+    expect(mockDownload).toHaveBeenCalledWith(
       expect.objectContaining({
         key: { remoteJid: baseParams.chatJid, id: baseParams.messageId, fromMe: false },
       }),
-      "buffer",
-      {},
-      expect.objectContaining({ logger: mockLogger }),
     );
   });
 
@@ -74,33 +67,33 @@ describe("downloadMedia", () => {
     ["document", "documentMessage"],
     ["sticker", "stickerMessage"],
   ])("maps media type '%s' to message key '%s'", async (mediaType, expectedKey) => {
-    mockDownloadMediaMessage.mockResolvedValue(Buffer.from("data"));
+    mockDownload.mockResolvedValue(Buffer.from("data"));
 
     await downloadMedia(createMockSocket(), { ...baseParams, mediaType }, mockLogger);
 
-    const call = mockDownloadMediaMessage.mock.calls.at(-1);
+    const call = mockDownload.mock.calls.at(-1);
     const msg = call?.[0];
     expect(msg.message).toHaveProperty(expectedKey);
   });
 
   it("falls back to getUrlFromDirectPath when mediaUrl is null", async () => {
     mockGetUrlFromDirectPath.mockReturnValue("https://fallback-url.com/media");
-    mockDownloadMediaMessage.mockResolvedValue(Buffer.from("data"));
+    mockDownload.mockResolvedValue(Buffer.from("data"));
 
     await downloadMedia(createMockSocket(), { ...baseParams, mediaUrl: null }, mockLogger);
 
     expect(mockGetUrlFromDirectPath).toHaveBeenCalledWith(baseParams.directPath);
-    const call = mockDownloadMediaMessage.mock.calls.at(-1);
+    const call = mockDownload.mock.calls.at(-1);
     const msg = call?.[0];
     expect(msg.message.imageMessage.url).toBe("https://fallback-url.com/media");
   });
 
   it("uses provided mediaUrl when available", async () => {
-    mockDownloadMediaMessage.mockResolvedValue(Buffer.from("data"));
+    mockDownload.mockResolvedValue(Buffer.from("data"));
 
     await downloadMedia(createMockSocket(), baseParams, mockLogger);
 
-    const call = mockDownloadMediaMessage.mock.calls.at(-1);
+    const call = mockDownload.mock.calls.at(-1);
     const msg = call?.[0];
     expect(msg.message.imageMessage.url).toBe(baseParams.mediaUrl);
     expect(mockGetUrlFromDirectPath).not.toHaveBeenCalled();
@@ -110,7 +103,7 @@ describe("downloadMedia", () => {
     const refreshedMsg = { key: {}, message: { imageMessage: { url: "https://refreshed-url" } } };
     const socket = createMockSocket();
     socket.updateMediaMessage.mockResolvedValue(refreshedMsg);
-    mockDownloadMediaMessage
+    mockDownload
       .mockRejectedValueOnce(new Error("ETIMEDOUT"))
       .mockResolvedValueOnce(Buffer.from("refreshed-data"));
 
@@ -118,15 +111,15 @@ describe("downloadMedia", () => {
 
     expect(result).toEqual(Buffer.from("refreshed-data"));
     expect(socket.updateMediaMessage).toHaveBeenCalledOnce();
-    expect(mockDownloadMediaMessage).toHaveBeenCalledTimes(2);
+    expect(mockDownload).toHaveBeenCalledTimes(2);
     // Second call should use the refreshed message
-    expect(mockDownloadMediaMessage.mock.calls[1][0]).toBe(refreshedMsg);
+    expect(mockDownload.mock.calls[1][0]).toBe(refreshedMsg);
   });
 
   it("propagates error when retry also fails", async () => {
     const socket = createMockSocket();
     socket.updateMediaMessage.mockResolvedValue({ key: {}, message: {} });
-    mockDownloadMediaMessage
+    mockDownload
       .mockRejectedValueOnce(new Error("ECONNREFUSED"))
       .mockRejectedValueOnce(new Error("Retry also failed"));
 
@@ -137,18 +130,18 @@ describe("downloadMedia", () => {
 
   it("does not call updateMediaMessage on success", async () => {
     const socket = createMockSocket();
-    mockDownloadMediaMessage.mockResolvedValue(Buffer.from("data"));
+    mockDownload.mockResolvedValue(Buffer.from("data"));
 
     await downloadMedia(socket, baseParams, mockLogger);
 
     expect(socket.updateMediaMessage).not.toHaveBeenCalled();
-    expect(mockDownloadMediaMessage).toHaveBeenCalledOnce();
+    expect(mockDownload).toHaveBeenCalledOnce();
   });
 
   it("delegates retry to a custom MediaRefreshAdapter when supplied", async () => {
     const socket = createMockSocket();
     const downloadError = new Error("ETIMEDOUT");
-    mockDownloadMediaMessage.mockRejectedValueOnce(downloadError);
+    mockDownload.mockRejectedValueOnce(downloadError);
 
     const customAdapter: MediaRefreshAdapter = {
       refreshAndRetry: vi.fn().mockResolvedValue(Buffer.from("from-adapter")),
@@ -172,7 +165,7 @@ describe("downloadMedia", () => {
 
   it("does not invoke the custom adapter on a successful first download", async () => {
     const socket = createMockSocket();
-    mockDownloadMediaMessage.mockResolvedValue(Buffer.from("ok"));
+    mockDownload.mockResolvedValue(Buffer.from("ok"));
 
     const customAdapter: MediaRefreshAdapter = {
       refreshAndRetry: vi.fn(),
@@ -182,5 +175,22 @@ describe("downloadMedia", () => {
 
     expect(result).toEqual(Buffer.from("ok"));
     expect(customAdapter.refreshAndRetry).not.toHaveBeenCalled();
+  });
+
+  it("sends the group participant in the key, so the phone can find the message", async () => {
+    mockDownload.mockResolvedValue(Buffer.from("ok"));
+
+    await downloadMedia(
+      createMockSocket(),
+      { ...baseParams, chatJid: "123@g.us", participant: "111@lid" },
+      mockLogger,
+    );
+
+    expect(mockDownload.mock.calls[0][0].key).toStrictEqual({
+      remoteJid: "123@g.us",
+      id: "msg-123",
+      fromMe: false,
+      participant: "111@lid",
+    });
   });
 });
