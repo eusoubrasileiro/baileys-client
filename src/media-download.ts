@@ -7,7 +7,7 @@ import {
 } from "@whiskeysockets/baileys";
 
 /** WhatsApp ends a media file with the first 10 bytes of HMAC-SHA256(macKey, iv + ciphertext). */
-const MAC_LENGTH = 10;
+export const MAC_LENGTH = 10;
 
 /** Time limit for the whole download, so a stalled connection cannot hold the caller forever. */
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
@@ -42,17 +42,9 @@ interface MediaContent {
  *
  * @throws an error with `output.statusCode` when WhatsApp's file server refuses the file.
  */
-export async function downloadMessageMedia(message: {
-  message?: Record<string, unknown> | null;
-}): Promise<Buffer> {
-  const inner = normalizeMessageContent(message.message as WAMessageContent | null | undefined);
-  const [name, type] = MEDIA_CONTENT.find(([key]) => inner?.[key]) ?? [];
-  const { mediaKey, directPath, url } = ((name && inner?.[name]) || {}) as MediaContent;
-  if (!type || !mediaKey || !(directPath || url)) {
-    throw new Error("Message has no downloadable media");
-  }
-
-  const file = await fetchFile(mediaAddress(directPath, url));
+export async function downloadMessageMedia(message: MediaMessage): Promise<Buffer> {
+  const { from, mediaKey, type } = locateMedia(message);
+  const file = await fetchFile(from);
 
   const { iv, cipherKey, macKey } = await getMediaKeys(mediaKey, type);
   const body = file.subarray(0, -MAC_LENGTH);
@@ -64,10 +56,29 @@ export async function downloadMessageMedia(message: {
     file.length <= MAC_LENGTH ||
     !timingSafeEqual(mac.subarray(0, MAC_LENGTH), file.subarray(-MAC_LENGTH))
   ) {
-    throw new Error("Media file does not match its signature (cut short, or another key)");
+    throw signatureError();
   }
   const aes = createDecipheriv("aes-256-cbc", cipherKey, iv);
   return Buffer.concat([aes.update(body), aes.final()]);
+}
+
+type MediaMessage = { message?: Record<string, unknown> | null };
+
+export const signatureError = () =>
+  new Error("Media file does not match its signature (cut short, or another key)");
+
+export const tooBigError = () => new Error("Media file is over the size limit");
+
+/** Where the media of a message is, checked to be WhatsApp's, and what its keys derive from. */
+export function locateMedia(message: MediaMessage) {
+  const inner = normalizeMessageContent(message.message as WAMessageContent | null | undefined);
+  const [name, type] = MEDIA_CONTENT.find(([key]) => inner?.[key]) ?? [];
+  const { mediaKey, directPath, url } = ((name && inner?.[name]) || {}) as MediaContent;
+  if (!type || !mediaKey || !(directPath || url)) {
+    throw new Error("Message has no downloadable media");
+  }
+
+  return { from: mediaAddress(directPath, url), mediaKey, type };
 }
 
 const isWhatsAppHost = (host: string) => host === "whatsapp.net" || host.endsWith(".whatsapp.net");
@@ -94,37 +105,49 @@ async function fetchFile(from: string): Promise<Buffer> {
     DOWNLOAD_TIMEOUT_MS,
   );
   try {
-    const response = await fetch(from, {
-      headers: { Origin: "https://web.whatsapp.com" },
-      signal: abort.signal,
-      redirect: "error",
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      // Same shape as the errors of Baileys, so callers read the status in one place.
-      throw Object.assign(new Error(`WhatsApp refused the media file: HTTP ${response.status}`), {
-        output: { statusCode: response.status },
-      });
-    }
-    return await readBody(response);
+    return await readBody(await requestMedia(from, abort.signal, "error"));
   } finally {
     clearTimeout(timer);
   }
 }
 
+/**
+ * The response that carries the file, its body unread. A redirect is never followed.
+ *
+ * @throws an error with `output.statusCode` when the status is not 2xx.
+ */
+export async function requestMedia(
+  from: string,
+  signal: AbortSignal,
+  redirect: "error" | "manual",
+): Promise<Response> {
+  const response = await fetch(from, {
+    headers: { Origin: "https://web.whatsapp.com" },
+    signal,
+    redirect,
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    // Same shape as the errors of Baileys, so callers read the status in one place.
+    throw Object.assign(new Error(`WhatsApp refused the media file: HTTP ${response.status}`), {
+      output: { statusCode: response.status },
+    });
+  }
+  return response;
+}
+
 /** Reads the body, giving up as soon as it is known to pass {@link MAX_MEDIA_BYTES}. */
 async function readBody(response: Response): Promise<Buffer> {
-  const tooBig = () => new Error("Media file is over the size limit");
   if (Number(response.headers.get("content-length")) > MAX_MEDIA_BYTES) {
     await response.body?.cancel();
-    throw tooBig();
+    throw tooBigError();
   }
   const chunks: Uint8Array[] = [];
   let size = 0;
   // Leaving the loop by a throw cancels the body.
   for await (const chunk of response.body ?? []) {
     size += chunk.length;
-    if (size > MAX_MEDIA_BYTES) throw tooBig();
+    if (size > MAX_MEDIA_BYTES) throw tooBigError();
     chunks.push(chunk);
   }
   return Buffer.concat(chunks, size);
