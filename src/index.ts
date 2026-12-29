@@ -4,6 +4,7 @@ export { createEventDispatcher } from "./event-dispatcher.js";
 export { makeLidResolver } from "./lid.js";
 export { downloadMedia } from "./media.js";
 export { defaultMediaRefreshAdapter } from "./media-refresh.js";
+export { downloadMediaToFile } from "./media-to-file.js";
 export { extractMessageContent } from "./message-content.js";
 export {
   DEFAULT_ATTEMPT_TIMEOUT_MS,
@@ -20,6 +21,7 @@ export type {
   ConnectionStatus,
   Contact,
   DownloadMediaParams,
+  DownloadMediaToFileOptions,
   EventDispatcherDeps,
   LidResolver,
   MediaInfo,
