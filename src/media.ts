@@ -44,12 +44,28 @@ export async function downloadMedia(
   logger: Logger,
   adapter: MediaRefreshAdapter = defaultMediaRefreshAdapter(),
 ): Promise<Buffer> {
+  const msg = storedMessage(params);
+
+  try {
+    return await downloadMessageMedia(msg);
+  } catch (error) {
+    return adapter.refreshAndRetry(msg, {
+      socket,
+      logger,
+      messageId: params.messageId,
+      originalError: error,
+    });
+  }
+}
+
+/** The WhatsApp message the stored metadata stands for, as the download and the phone read it. */
+export function storedMessage(params: DownloadMediaParams) {
   const { mediaKey, directPath, mediaUrl, mediaType, messageId, chatJid, fromMe, participant } =
     params;
   const mediaKeyBuffer = new Uint8Array(Buffer.from(mediaKey, "base64"));
 
   const messageKey = mediaTypeToMessageKey(mediaType);
-  const msg = {
+  return {
     key: { remoteJid: chatJid, id: messageId, fromMe, ...(participant ? { participant } : {}) },
     message: {
       [messageKey]: {
@@ -59,15 +75,4 @@ export async function downloadMedia(
       },
     },
   };
-
-  try {
-    return await downloadMessageMedia(msg);
-  } catch (error) {
-    return adapter.refreshAndRetry(msg, {
-      socket,
-      logger,
-      messageId,
-      originalError: error,
-    });
-  }
 }
