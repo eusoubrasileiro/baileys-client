@@ -1,5 +1,10 @@
 # @amiticia/baileys-client
 
+> **This code moved.** It now lives in [whatsapp-mcp](https://github.com/eusoubrasileiro/whatsapp-mcp),
+> in [`src/baileys/`](https://github.com/eusoubrasileiro/whatsapp-mcp/tree/main/src/baileys), and this
+> repository is archived: it keeps the history up to the move and gets no more changes. Issues and
+> pull requests go to whatsapp-mcp.
+
 [![CI](https://github.com/eusoubrasileiro/baileys-client/actions/workflows/ci.yml/badge.svg)](https://github.com/eusoubrasileiro/baileys-client/actions/workflows/ci.yml)
 
 A small, storage-free WhatsApp client library wrapping
