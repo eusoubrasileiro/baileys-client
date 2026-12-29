@@ -173,6 +173,14 @@ export type DownloadMediaParams = {
   participant?: string | null;
 };
 
+export type DownloadMediaToFileOptions = {
+  /** Where the decrypted file goes. A file already there is replaced once the new one is whole. */
+  path: string;
+  /** Ask the phone to upload again a file WhatsApp no longer serves. True by default. */
+  askPhone?: boolean;
+  signal?: AbortSignal;
+};
+
 /**
  * Dependencies injected into `createEventDispatcher`. Each handler in the
  * dispatcher reads its collaborators from this object — no module-level state.

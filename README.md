@@ -89,6 +89,10 @@ const result = await sendTextMessage(socket, jid, "Hello!", logger);
 ### Media
 
 - `downloadMedia(socket, params, logger, adapter?)` — downloads and decrypts media from its stored key/path; on an expired CDN URL, the `MediaRefreshAdapter` (default: `defaultMediaRefreshAdapter()`) re-requests it once and retries
+- `downloadMediaToFile(socket, params, logger, { path, askPhone?, signal? })` — the same media, decrypted to `path` in pieces, so memory stays flat whatever the size; resolves to `{ bytes }`
+  - `path` appears only when the whole file passed its signature check; a rejection leaves it as it was. A killed process can leave a `<path>.*.partial` file to sweep
+  - Only HTTP 403, 404 and 410 ask the phone (once; `askPhone: false` never does). Every other failure, 429 and 5xx included, rejects at once: retry when you choose
+  - Limits: 60 s without a byte (or without the phone's answer), 2 h in total, 2.5 GiB
 
 ### Utilities
 
@@ -104,7 +108,7 @@ const result = await sendTextMessage(socket, jid, "Hello!", logger);
 
 ### Types
 
-`BaileysClientConfig`, `BaileysClientHooks`, `ConnectionState`, `ConnectionStatus`, `SocketState`, `WhatsAppSocket`, `SendResult`, `SenderErrorKind`, `ParsedMessage`, `MessageContent`, `MessageContentExtractor`, `MediaInfo`, `MediaType`, `DownloadMediaParams`, `MediaRefreshAdapter`, `MediaRefreshContext`, `ReconnectionStrategy`, `ConnectionCloseDeps`, `EventDispatcherDeps`, `LidResolver`, plus re-exported Baileys types (`WAMessage`, `WAMessageUpdate`, `Contact`, `Chat`).
+`BaileysClientConfig`, `BaileysClientHooks`, `ConnectionState`, `ConnectionStatus`, `SocketState`, `WhatsAppSocket`, `SendResult`, `SenderErrorKind`, `ParsedMessage`, `MessageContent`, `MessageContentExtractor`, `MediaInfo`, `MediaType`, `DownloadMediaParams`, `DownloadMediaToFileOptions`, `MediaRefreshAdapter`, `MediaRefreshContext`, `ReconnectionStrategy`, `ConnectionCloseDeps`, `EventDispatcherDeps`, `LidResolver`, plus re-exported Baileys types (`WAMessage`, `WAMessageUpdate`, `Contact`, `Chat`).
 
 ## Development
 
